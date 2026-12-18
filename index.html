@@ -635,7 +635,7 @@ function hud(lines){hx.fillStyle='#0b0c0d';hx.fillRect(0,0,1024,400);hx.fillStyl
 hud(['VR打撃練習','右A：投球　右B：自動切替','左X：位置合わせ　左Y：メニュー']);
 
 /* ---------- VR内メニュー（左Yで開閉、光線＋トリガーで操作） ---------- */
-const MW=1024,MH=1290,mc2=document.createElement('canvas');mc2.width=MW;mc2.height=MH;const mx=mc2.getContext('2d');
+const MW=1024,MH=1548,mc2=document.createElement('canvas');mc2.width=MW;mc2.height=MH;const mx=mc2.getContext('2d');
 const mtex=new THREE.CanvasTexture(mc2);mtex.colorSpace=THREE.SRGBColorSpace;
 const menuMesh=new THREE.Mesh(new THREE.PlaneGeometry(.72,.72*MH/MW),new THREE.MeshBasicMaterial({map:mtex,transparent:true,depthTest:false}));menuMesh.renderOrder=20;menuMesh.visible=false;scene.add(menuMesh);
 const menu={open:false,hover:null,hits:[]};
@@ -646,6 +646,7 @@ const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const ROWS=[
  {label:'球種',type:'opts',opts:()=>PITCHES.map((p,i)=>({text:p.name,on:p.on,fn:()=>{p.on=!p.on;if(!PITCHES.some(q=>q.on))p.on=true;renderPT()}}))},
  {label:'球速補正',type:'num',val:()=>(S.speedAdj>0?'+':'')+S.speedAdj+'%',fn:d=>setR('speedAdj',clamp(S.speedAdj+d*5,-20,15))},
+ ...PITCHES.map(p=>({label:p.name,type:'num',val:()=>p.kmh+' km/h'+(S.speedAdj?`→${Math.round(p.kmh*(1+S.speedAdj/100))}`:''),fn:d=>{p.kmh=clamp(p.kmh+d*2,40,150);renderPT()}})),
  {label:'ストライク率',type:'num',val:()=>S.strike+'%',fn:d=>setR('strike',clamp(S.strike+d*10,0,100))},
  {label:'投球間隔',type:'num',val:()=>S.interval+'秒',fn:d=>setR('interval',clamp(S.interval+d*.5,2,10))},
  {label:'自動投球',type:'opts',opts:()=>[{text:'オン',on:S.auto,fn:()=>setC('auto',true)},{text:'オフ',on:!S.auto,fn:()=>setC('auto',false)}]},
