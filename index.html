@@ -73,8 +73,8 @@ small{color:var(--mute);font-size:13px}
       <div class="row" style="margin-bottom:8px"><span class="seg" id="segCat"><button data-v="adult" aria-pressed="false">一般・中学 18.44m</button><button data-v="kids" aria-pressed="true">学童 16m</button></span></div>
       <div class="rng" style="margin-bottom:8px"><span>投手の身長</span><input type="range" id="pH" min="1.3" max="2" step="0.01" value="1.75"><output id="pHO">175cm</output></div>
       <div class="row"><span class="seg" id="segHand"><button data-v="R" aria-pressed="true">右投げ</button><button data-v="L" aria-pressed="false">左投げ</button></span>
-      <label><input type="checkbox" id="auto" checked> 自動投球</label></div>
-      <div class="rng" style="margin-top:8px"><span>投球間隔</span><input type="range" id="interval" min="2" max="10" step="0.5" value="4"><output id="intervalO">4秒</output></div>
+      <label><input type="checkbox" id="auto"> 自動投球</label></div>
+      <div class="rng" style="margin-top:8px"><span>投球間隔</span><input type="range" id="interval" min="2" max="15" step="0.5" value="8"><output id="intervalO">8秒</output></div>
       <div class="rng"><span>ストライク率</span><input type="range" id="strike" min="0" max="100" step="5" value="65"><output id="strikeO">65%</output></div>
       <div class="rng"><span>球速補正</span><input type="range" id="speedAdj" min="-20" max="15" step="1" value="0"><output id="speedAdjO">0%</output></div>
       <div class="rng"><span>変化量倍率</span><input type="range" id="breakMul" min="0.3" max="1.6" step="0.05" value="1"><output id="breakMulO">1.00</output></div>
@@ -159,7 +159,7 @@ const PITCHES=[
 const PRESET={
  adult:{rz:-18.44,fence:1,bh:1.75,ph:1.75,p:{FF:[1,135,2200],S1:[1,105,1300],S2:[1,85,800]}},
  kids:{rz:-16,fence:.62,bh:1.45,ph:1.5,p:{FF:[1,90,1500],S1:[1,75,1000],S2:[1,60,600]}}};
-const S={roof:'closed',voice:true,assist:.15,follow:true,cat:'kids',pH:1.5,hand:'R',bat:'R',auto:true,interval:4,strike:65,speedAdj:0,breakMul:1,trail:true,zone:true,view:'batter',height:1.75,oneAng:0,mSpeed:1};
+const S={roof:'closed',voice:true,assist:.15,follow:true,cat:'kids',pH:1.5,hand:'R',bat:'R',auto:false,interval:8,strike:65,speedAdj:0,breakMul:1,trail:true,zone:true,view:'batter',height:1.75,oneAng:0,mSpeed:1};
 
 /* ---------- 標準フォーム（右投げ・ローカル座標: +zが本塁方向, 投手の右手側が-x） ---------- */
 // 関節順: head,Lsh,Rsh,Lel,Rel,Lwr,Rwr,Lhip,Rhip,Lkn,Rkn,Lank,Rank
@@ -746,7 +746,7 @@ async function enterVR(){initAudio();
     const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});
     renderer.xr.setReferenceSpaceType('local-floor');await renderer.xr.setSession(s);
     camera.position.set(0,0,0);camera.rotation.set(0,0,0);rig.position.set(batterX(),0,-.05);
-    S.auto=true;$('auto').checked=true;msg('');
+    msg('');
     s.addEventListener('end',()=>{setDesktopCam()});
   }catch(e){msg('VRを開始できませんでした（'+e.name+'）。この表示枠ではVRが許可されていない可能性があります。HTMLファイルをHTTPSで公開して、Quest 3Sのブラウザで直接開いてください。')}
 }
@@ -807,7 +807,7 @@ const ROWS=[
  {label:'球速補正',type:'num',val:()=>(S.speedAdj>0?'+':'')+S.speedAdj+'%',fn:d=>setR('speedAdj',clamp(S.speedAdj+d*5,-20,15))},
  ...PITCHES.map(p=>({label:p.name,type:'num',val:()=>p.kmh+' km/h'+(S.speedAdj?`→${Math.round(p.kmh*(1+S.speedAdj/100))}`:''),fn:d=>{p.kmh=clamp(p.kmh+d*2,40,150);renderPT()}})),
  {label:'ストライク率',type:'num',val:()=>S.strike+'%',fn:d=>setR('strike',clamp(S.strike+d*10,0,100))},
- {label:'投球間隔',type:'num',val:()=>S.interval+'秒',fn:d=>setR('interval',clamp(S.interval+d*.5,2,10))},
+ {label:'投球間隔',type:'num',val:()=>S.interval+'秒',fn:d=>setR('interval',clamp(S.interval+d*.5,2,15))},
  {label:'自動投球',type:'opts',opts:()=>[{text:'オン',on:S.auto,fn:()=>setC('auto',true)},{text:'オフ',on:!S.auto,fn:()=>setC('auto',false)}]},
  {label:'打席',type:'opts',opts:()=>[{text:'右打ち',on:S.bat==='R',fn:()=>segClick('segBat','R')},{text:'左打ち',on:S.bat==='L',fn:()=>segClick('segBat','L')}]},
  {label:'当たり判定',type:'opts',opts:()=>[['とても',.25],['アバウト',.15],['リアル',0]].map(([t,v])=>({text:t,on:S.assist===v,fn:()=>segClick('segAssist',String(v))}))},
