@@ -224,6 +224,8 @@ const stage=$('stage');
 const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.xr.enabled=true;
+// VRでは可能な限り高いリフレッシュレート（Quest 3Sは最大120Hz）にして、バットの記録を細かくする
+renderer.xr.addEventListener('sessionstart',()=>{const s=renderer.xr.getSession();try{const r=s.supportedFrameRates;if(r&&r.length&&s.updateTargetFrameRate){const best=Math.max(...[...r].filter(x=>x<=120));s.updateTargetFrameRate(best).catch(()=>{})}}catch(e){}});
 stage.prepend(renderer.domElement);
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x9cc6ea);
@@ -517,21 +519,23 @@ const ghostGeo=new THREE.CylinderGeometry(.033,.015,BAT_LEN,16);
 const ghostPool=Array.from({length:34},()=>{const m=new THREE.Mesh(ghostGeo,new THREE.MeshBasicMaterial({color:0xbfe3ff,transparent:true,opacity:.25,depthWrite:false}));m.visible=false;m.renderOrder=3;scene.add(m);return m});
 function hideGhosts(){for(const g of ghostPool)g.visible=false}
 const nearBox=p=>p.z>-2.0&&p.z<1.0&&Math.abs(p.x)<2.2&&p.y<2.4;
-function buildSwing(){
+function buildSwing(freeSwing){
   hideGhosts();
-  const tk=st.contactT!=null?st.contactT:(st.near&&st.near.d<.6?st.near.t:(st.tFront!=null?st.tFront:st.swingT));
+  const tk=freeSwing?null:st.contactT!=null?st.contactT:(st.near&&st.near.d<.6?st.near.t:(st.tFront!=null?st.tFront:st.swingT));
   const tc=st.swingT!=null?st.swingT:(tk!=null?tk:now-.25);
   const w=swingBuf.filter(x=>x.t>=tc-.4&&x.t<=tc+.3);if(w.length<2)return;
   // 補間して細かい姿勢列を作る（約4ms間隔）
   const poses=[];
   for(let i=1;i<w.length;i++){const a=w[i-1],b=w[i],n=Math.max(1,Math.ceil((b.t-a.t)/.004));
-    for(let k=(i===1?0:1);k<=n;k++){const f=k/n,A=new THREE.Vector3(),B=new THREE.Vector3();poseLerp(a.A,a.B,b.A,b.B,f,A,B);poses.push({t:a.t+(b.t-a.t)*f,A,B})}}
+    for(let k=(i===1?0:1);k<=n;k++){const f=k/n,A=new THREE.Vector3(),B=new THREE.Vector3();poseLerp(a.A,a.B,b.A,b.B,f,A,B);poses.push({t:a.t+(b.t-a.t)*f,A,B,lost:a.lost||b.lost})}}
   // 動いている所（先端の速さ5m/s以上）かつバッターボックス付近だけ
   const mv=poses.filter((p,i)=>{const q=poses[Math.max(0,i-1)],r=poses[Math.min(poses.length-1,i+1)];const v=r.B.distanceTo(q.B)/Math.max(1e-4,r.t-q.t);return v>5&&nearBox(p.A.clone().lerp(p.B,.7))});
   if(mv.length<2)return;
   let key=null;if(tk!=null){let bd=1e9;for(const p of mv){const d=Math.abs(p.t-tk);if(d<bd){bd=d;key=p}}if(bd>.03)key=null}
   const maxG=ghostPool.length-1,step=Math.max(1,Math.ceil(mv.length/maxG)),pick=mv.filter((p,i)=>i%step===0&&p!==key);
-  pick.forEach((p,i)=>{const g=ghostPool[i];setBone(g,p.A,p.B,1);g.scale.set(1,p.A.distanceTo(p.B)/BAT_LEN,1);g.material.color.set(0xbfe3ff);g.material.opacity=.1+.28*i/Math.max(1,pick.length-1);g.visible=true});
+  pick.forEach((p,i)=>{const g=ghostPool[i];setBone(g,p.A,p.B,1);g.scale.set(1,p.A.distanceTo(p.B)/BAT_LEN,1);g.material.color.set(p.lost?0xff9a1f:0xbfe3ff);g.material.opacity=p.lost?.45:.1+.28*i/Math.max(1,pick.length-1);g.visible=true});
+  const lostN=mv.filter(p=>p.lost).length;if(freeSwing){note(`素振り スイング ${peakSwingKmh(st.swingT-.3,st.swingT+.15)} km/h`+(lostN>2?'（オレンジ＝追跡切れ）':''),'#bfe3ff',2.6);return}
+  if(lostN>2)note('オレンジ＝コントローラー追跡切れ','#ff9a1f',3);
   if(key){const g=ghostPool[ghostPool.length-1];setBone(g,key.A,key.B,1);g.scale.set(1.25,key.A.distanceTo(key.B)/BAT_LEN,1.25);g.material.color.set(0xff2d2d);g.material.opacity=.95;g.renderOrder=4;g.visible=true}
   const path=mv.map(p=>{const sw=p.A.clone().lerp(p.B,.7);return[sw.x,sw.y]});
   const h=hist[hist.length-1];if(h&&h.n===stats.p){h.swing=path;h.swingKey=key?(()=>{const sw=key.A.clone().lerp(key.B,.7);return[sw.x,sw.y]})():null}drawChart();
@@ -854,9 +858,14 @@ function updateBall(dt){
 }
 
 const clk=new THREE.Clock();
-function tick(){
-  const dt=Math.min(.05,clk.getDelta());now+=dt;
+let lastXRT=null,fpsAvg=72;const free={t:null,peak:0,pt:0};
+function tick(time,frame){
   const xr=renderer.xr.isPresenting;
+  // VRではヘッドセットの表示時刻を使う（JavaScriptの時計より正確で、バットの速さ・残像のタイミングがずれにくい）
+  let dt=clk.getDelta();if(xr&&frame&&time){if(lastXRT!=null)dt=(time-lastXRT)/1000;lastXRT=time}else lastXRT=null;
+  dt=Math.min(.05,Math.max(1e-4,dt));now+=dt;fpsAvg+=(1/dt-fpsAvg)*.05;
+  let trkLost=false;if(xr&&frame&&S.grip==='mount'&&S.mount){const c=hands()[S.mount.hand==='left'?'L':'R'];
+    if(c&&c.src&&c.src.gripSpace){const ps=frame.getPose(c.src.gripSpace,renderer.xr.getReferenceSpace());trkLost=!ps||ps.emulatedPosition}}
   // バット
   bat.A0.copy(bat.A1);bat.B0.copy(bat.B1);
   let ok;if(xr){ok=vrBat(bat.A1,bat.B1);pollButtons()}else{if(dsw.t>=0){dsw.t+=dt;if(dsw.t>SW_DUR+.25)dsw.t=-1}desktopBat(bat.A1,bat.B1);ok=true}
@@ -864,10 +873,13 @@ function tick(){
   bat.has=ok;bat.ok=ok;batMesh.visible=ok;
   const mountOn=S.grip==='mount'&&S.mount;for(const c of ctrls)if(c.glove)c.glove.visible=!mountOn;
   for(const [i,gl] of deskGloves.entries()){gl.visible=ok&&(!xr||mountOn);if(gl.visible){tv2.subVectors(bat.B1,bat.A1).normalize();gl.position.copy(bat.A1).addScaledVector(tv2,.07+i*.085);gl.quaternion.setFromUnitVectors(NEGZ,tv2)}}
-  if(ok){swingBuf.push({t:now,A:bat.A1.clone(),B:bat.B1.clone()});while(swingBuf.length&&swingBuf[0].t<now-1.5)swingBuf.shift()}
+  if(ok){swingBuf.push({t:now,A:bat.A1.clone(),B:bat.B1.clone(),lost:trkLost});while(swingBuf.length&&swingBuf[0].t<now-1.5)swingBuf.shift()}
   if(st.freezeAt!=null&&now>=st.freezeAt){st.freezeAt=null;buildSwing()}
   if(ok){setBone(batMesh,bat.A1,bat.B1,1);batMesh.scale.set(1,bat.A1.distanceTo(bat.B1)/BAT_LEN,1);
     const ts=bat.B1.distanceTo(bat.B0)/Math.max(dt,1e-3);
+    if(xr&&!(st.ball&&(st.ball.phase==='pitch'||st.ball.phase==='batted'))&&st.freezeAt==null){   // 投球がない時の素振りでも残像を出す（実物との見比べ用）
+      if(ts>14){if(free.t==null||now-free.t>.8){free.t=now;free.peak=0}if(ts>free.peak){free.peak=ts;free.pt=now}}
+      else if(free.t!=null&&now-free.pt>.3){const keep=st.swingT,kc=st.contactT,kn=st.near;st.swingT=free.pt;st.contactT=null;st.near=null;buildSwing(true);st.swingT=keep;st.contactT=kc;st.near=kn;free.t=null}}
     if(xr&&st.ball&&st.ball.phase==='pitch'&&ts>16){if(!st.swung){st.swung=true;stats.s++;updStats()}if(ts>bat.tipSpeed){bat.tipSpeed=ts;st.swingT=now}}}
   // 投手
   if(st.phase==='idle'){samplePose(0);if(S.auto&&!menu.open){st.wait-=dt;if(st.wait<=0)startPitch()}}
