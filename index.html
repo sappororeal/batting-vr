@@ -95,13 +95,14 @@ small{color:var(--mute);font-size:13px}
     </section>
     <section>
       <h2>バットの補正（コントローラーの持ち方）</h2>
-      <div class="row"><span>持ち方</span><span class="seg" id="segGrip"><button data-v="auto" aria-pressed="true">自動</button><button data-v="two" aria-pressed="false">両手</button><button data-v="one" aria-pressed="false">片手</button></span></div>
+      <div class="row"><span>持ち方</span><span class="seg" id="segGrip"><button data-v="auto" aria-pressed="true">自動</button><button data-v="two" aria-pressed="false">両手</button><button data-v="one" aria-pressed="false">片手</button><button data-v="mount" aria-pressed="false">アタッチ</button></span></div>
+      <div class="row" style="margin-top:8px"><button class="red" id="mountBtn">アタッチメントに合わせる（パススルー）</button></div>
       <div class="rng" style="margin-top:8px"><span>握る位置</span><input type="range" id="gripCm" min="0" max="25" step="1" value="6"><output id="gripCmO">6cm</output></div>
       <div class="rng"><span>バットの長さ</span><input type="range" id="batCm" min="60" max="86" step="1" value="80"><output id="batCmO">80cm</output></div>
       <div class="rng"><span>角度（前後）</span><input type="range" id="oneAng" min="-90" max="90" step="5" value="0"><output id="oneAngO">0°</output></div>
       <div class="rng"><span>角度（左右）</span><input type="range" id="oneYaw" min="-90" max="90" step="5" value="0"><output id="oneYawO">0°</output></div>
       <div class="row" style="margin-top:6px"><button class="ghost" id="resetCalib">補正リセット</button></div>
-      <small>いちばん簡単なのはVRメニューの「バット」→「バット合わせ」。普段どおりに構えてバットを真上に向け、3秒待つとその持ち方を覚えます。角度（前後・左右）は片手で持つときの微調整です。設定はこの端末に保存されます。</small>
+      <small>棒の先にコントローラーを付けるアタッチメントを使うときは「アタッチメントに合わせる」：周りが見える状態で緑のバットに実物を重ねてトリガー。手で直接持つときはVRメニューの「バット」→「バット合わせ」。普段どおりに構えてバットを真上に向け、3秒待つとその持ち方を覚えます。角度（前後・左右）は片手で持つときの微調整です。設定はこの端末に保存されます。</small>
     </section>
     <section>
       <h2>投球フォーム</h2>
@@ -168,8 +169,8 @@ const PITCHES=[
 const PRESET={
  adult:{rz:-18.44,fence:1,bh:1.75,ph:1.75,p:{FF:[1,135,2200],S1:[1,105,1300],S2:[1,85,800]}},
  kids:{rz:-16,fence:.62,bh:1.45,ph:1.5,p:{FF:[1,90,1500],S1:[1,75,1000],S2:[1,60,600]}}};
-const S={grip:'auto',gripCm:6,batCm:80,oneYaw:0,oneDir:null,twoCorr:null,roof:'closed',voice:true,assist:.15,follow:true,cat:'kids',pH:1.5,hand:'R',bat:'R',auto:false,interval:8,strike:65,speedAdj:0,breakMul:1,trail:true,zone:true,view:'batter',height:1.75,oneAng:0,mSpeed:1};
-const BAT_KEYS=['grip','gripCm','batCm','oneAng','oneYaw','oneDir','twoCorr'];
+const S={mount:null,grip:'auto',gripCm:6,batCm:80,oneYaw:0,oneDir:null,twoCorr:null,roof:'closed',voice:true,assist:.15,follow:true,cat:'kids',pH:1.5,hand:'R',bat:'R',auto:false,interval:8,strike:65,speedAdj:0,breakMul:1,trail:true,zone:true,view:'batter',height:1.75,oneAng:0,mSpeed:1};
+const BAT_KEYS=['mount','grip','gripCm','batCm','oneAng','oneYaw','oneDir','twoCorr'];
 function saveBat(){try{localStorage.setItem('novus-bat',JSON.stringify(Object.fromEntries(BAT_KEYS.map(k=>[k,S[k]]))))}catch(e){}}
 try{const o=JSON.parse(localStorage.getItem('novus-bat')||'null');if(o)for(const k of BAT_KEYS)if(k in o)S[k]=o[k]}catch(e){}
 
@@ -219,7 +220,7 @@ let motion=videoMotion();
 
 /* ---------- three.js ---------- */
 const stage=$('stage');
-const renderer=new THREE.WebGLRenderer({antialias:true});
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.xr.enabled=true;
 stage.prepend(renderer.domElement);
@@ -633,7 +634,7 @@ function makeGlove(){const gr=new THREE.Group();
   return gr}
 const NEGZ=new THREE.Vector3(0,0,-1),deskGloves=[0,1].map(()=>{const g=makeGlove();scene.add(g);return g});
 const ctrls=[0,1].map(i=>{const g=renderer.xr.getControllerGrip(i);rig.add(g);const c={g,src:null,btn:[]};
-  g.add(makeGlove());
+  const gl=makeGlove();g.add(gl);c.glove=gl;
   g.addEventListener('connected',e=>c.src=e.data);g.addEventListener('disconnected',()=>c.src=null);return c});
 const qv=new THREE.Quaternion(),pa=new THREE.Vector3(),pb=new THREE.Vector3();
 const UPV=new THREE.Vector3(0,1,0),qi=new THREE.Quaternion(),qc=new THREE.Quaternion();
@@ -644,6 +645,8 @@ function twoHanded(h){if(!h.top||!h.bot||S.grip==='one')return false;h.top.g.get
 function vrBat(A,B){
   const h=hands();if(!h.R&&!h.L)return false;
   const len=S.batCm/100,grip=S.gripCm/100;
+  if(S.grip==='mount'&&S.mount){const c=S.mount.hand==='left'?h.L:h.R;if(c){c.g.getWorldPosition(pa);c.g.getWorldQuaternion(qv);
+    const ax=tv2.fromArray(S.mount.a).applyQuaternion(qv).normalize();A.copy(pa).add(new THREE.Vector3().fromArray(S.mount.k).applyQuaternion(qv));B.copy(A).addScaledVector(ax,len);return true}}
   if(twoHanded(h)){h.top.g.getWorldPosition(pa);h.bot.g.getWorldPosition(pb);const ax=tv2.subVectors(pa,pb).normalize();
     if(S.twoCorr){h.top.g.getWorldQuaternion(qv);qi.copy(qv).invert();qc.fromArray(S.twoCorr);ax.applyQuaternion(qi).applyQuaternion(qc).applyQuaternion(qv).normalize()}
     A.copy(pb).addScaledVector(ax,-grip);B.copy(A).addScaledVector(ax,len);return true}
@@ -661,7 +664,49 @@ function captureCalib(){const h=hands();if(!h.R&&!h.L){note('コントローラ�
   saveBat()}
 function updateCalib(dt){if(calib.t<0)return;const prev=Math.ceil(calib.t);calib.t-=dt;
   if(calib.t<=0){calib.t=-1;captureCalib();return}const n=Math.ceil(calib.t);if(n!==prev||n===4)note(`バットを真上に向けて… ${Math.min(3,n)}`,'#ffffff',1.2)}
-function resetCalib(){S.oneDir=null;S.twoCorr=null;setR('oneAng',0);setR('oneYaw',0);saveBat();note('バットの補正をリセットしました','#ffd400',1.8)}
+function resetCalib(){S.oneDir=null;S.twoCorr=null;S.mount=null;if(S.grip==='mount')segClick('segGrip','auto');setR('oneAng',0);setR('oneYaw',0);saveBat();note('バットの補正をリセットしました','#ffd400',1.8)}
+/* ---------- アタッチメント合わせ：表示した緑のバットに実物を重ねて、コントローラーとバットの位置関係を覚える ---------- */
+const mc3=document.createElement('canvas');mc3.width=1024;mc3.height=360;const mx3=mc3.getContext('2d');const signTex=new THREE.CanvasTexture(mc3);signTex.colorSpace=THREE.SRGBColorSpace;
+const ghost=new THREE.Group();ghost.visible=false;scene.add(ghost);
+const ghostMat=new THREE.MeshBasicMaterial({color:0x39ff88,transparent:true,opacity:.45,depthWrite:false});
+const ghostBat=new THREE.Mesh(new THREE.CylinderGeometry(.033,.015,1,16),ghostMat);ghost.add(ghostBat);
+{const r=new THREE.Mesh(new THREE.RingGeometry(.035,.075,32),new THREE.MeshBasicMaterial({color:0x39ff88,side:THREE.DoubleSide}));r.rotation.x=-Math.PI/2;r.position.y=.004;ghost.add(r);
+ const d=new THREE.Mesh(new THREE.CircleGeometry(.012,16),new THREE.MeshBasicMaterial({color:0xffffff}));d.rotation.x=-Math.PI/2;d.position.y=.005;ghost.add(d);
+ ghost.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0),new THREE.Vector3(0,1.6,0)]),new THREE.LineBasicMaterial({color:0x39ff88})))}
+const sign=new THREE.Mesh(new THREE.PlaneGeometry(.9,.316),new THREE.MeshBasicMaterial({map:signTex,transparent:true,depthTest:false}));sign.renderOrder=30;sign.visible=false;scene.add(sign);
+function signText(lines,col='#39ff88'){mx3.clearRect(0,0,1024,360);mx3.fillStyle='#0b0c0de6';mx3.beginPath();mx3.roundRect?mx3.roundRect(0,0,1024,360,28):mx3.rect(0,0,1024,360);mx3.fill();
+  mx3.fillStyle=col;mx3.fillRect(0,0,1024,10);mx3.font='700 50px "Noto Sans JP",sans-serif';mx3.fillStyle='#fff';mx3.fillText(lines[0],40,82);
+  mx3.font='36px "Noto Sans JP",sans-serif';mx3.fillStyle='#d6dde3';lines.slice(1).forEach((t,i)=>mx3.fillText(t,40,150+i*58));signTex.needsUpdate=true}
+const mcal={on:false,stage:'',ar:false,hidden:[]};
+function startMountCalib(){if(!renderer.xr.isPresenting)return;if(menu.open)toggleMenu();
+  const h=new THREE.Vector3(),d=new THREE.Vector3();camera.getWorldPosition(h);camera.getWorldDirection(d);d.y=0;if(d.lengthSq()<1e-4)d.set(0,0,-1);d.normalize();
+  ghost.position.set(h.x+d.x*.55,0,h.z+d.z*.55);const L=S.batCm/100;ghostBat.scale.set(1,L,1);ghostBat.position.y=L/2;ghost.visible=true;
+  sign.position.set(ghost.position.x-d.z*.55,1.45,ghost.position.z+d.x*.55);sign.lookAt(h.x,1.45,h.z);sign.visible=true;
+  mcal.on=true;mcal.stage='align';
+  signText(['アタッチメント合わせ','実物のバットのグリップエンドを緑の印に置き、','緑のバットに重なるようにまっすぐ立てて','トリガーを引いてください。'+(mcal.ar?'':'（周りが見えない場合は床に垂直に立てる）')])}
+function captureMount(){
+  const K=new THREE.Vector3(ghost.position.x,0,ghost.position.z);let best=null,bd=1e9;
+  for(const c of ctrls){if(!c.src)continue;c.g.getWorldPosition(pa);const dd=Math.hypot(pa.x-K.x,pa.z-K.z);if(dd<bd){bd=dd;best=c}}
+  if(!best){note('コントローラーが見つかりません','#ffd400',2);return}
+  best.g.getWorldPosition(pa);best.g.getWorldQuaternion(qv);qi.copy(qv).invert();
+  S.mount={hand:best.src.handedness,k:K.clone().sub(pa).applyQuaternion(qi).toArray().map(v=>+v.toFixed(4)),a:UPV.clone().applyQuaternion(qi).toArray().map(v=>+v.toFixed(4))};
+  segClick('segGrip','mount');saveBat();mcal.stage='check';
+  signText(['合わせました','VRのバットが実物に重なっていればOKです。','ずれている → もう一度トリガーでやり直し','OK → AまたはBボタンで完了'],'#a6ce39')}
+function finishMountCalib(){mcal.on=false;ghost.visible=false;sign.visible=false;note('アタッチメントに合わせました','#a6ce39',2);
+  if(mcal.ar){const se=renderer.xr.getSession();if(se)se.end()}}
+function hideWorld(on){if(on){mcal.hidden=[];mcal.bg=scene.background;mcal.fog=scene.fog;scene.background=null;scene.fog=null;
+    const keep=new Set([rig,ghost,sign,batMesh,callMesh,...deskGloves]);for(const o of scene.children)if(!keep.has(o)&&!o.isLight&&o.visible){o.visible=false;mcal.hidden.push(o)}}
+  else{for(const o of mcal.hidden)o.visible=true;mcal.hidden=[];if(mcal.bg!==undefined){scene.background=mcal.bg;scene.fog=mcal.fog}}}
+// パススルーでアタッチメント合わせを始める（ページのボタンから）
+async function enterMountCalib(){initAudio();
+  if(!navigator.xr){msg('このブラウザはWebXRに対応していません。Quest 3Sのブラウザで開いてください。');return}
+  let ar=false;try{ar=await navigator.xr.isSessionSupported('immersive-ar')}catch(e){}
+  try{const s=await navigator.xr.requestSession(ar?'immersive-ar':'immersive-vr',{optionalFeatures:['local-floor']});
+    renderer.xr.setReferenceSpaceType('local-floor');await renderer.xr.setSession(s);camera.position.set(0,0,0);camera.rotation.set(0,0,0);rig.position.set(0,0,0);
+    mcal.ar=ar;if(ar)hideWorld(true);msg('');
+    s.addEventListener('end',()=>{if(mcal.ar){hideWorld(false);mcal.ar=false}mcal.on=false;ghost.visible=false;sign.visible=false;setDesktopCam();msg(S.mount?'アタッチメントに合わせました。「VRで開始」で練習できます。':'')});
+    setTimeout(startMountCalib,600)}
+  catch(e){msg('バット合わせを開始できませんでした（'+e.name+'）。Quest 3Sのブラウザで開いてください。')}}
 const batR=u=>u<.55?.015+.018*u/.55:.033;
 const ca=new THREE.Vector3(),cb=new THREE.Vector3(),cc=new THREE.Vector3();
 function closestU(a,b,p){tv.subVectors(b,a);const L2=tv.lengthSq();return Math.max(0,Math.min(1,tv2.subVectors(p,a).dot(tv)/L2))}
@@ -772,7 +817,8 @@ function tick(){
   let ok;if(xr){ok=vrBat(bat.A1,bat.B1);pollButtons()}else{if(dsw.t>=0){dsw.t+=dt;if(dsw.t>SW_DUR+.25)dsw.t=-1}desktopBat(bat.A1,bat.B1);ok=true}
   if(ok&&!bat.has){bat.A0.copy(bat.A1);bat.B0.copy(bat.B1)}
   bat.has=ok;bat.ok=ok;batMesh.visible=ok;
-  for(const [i,gl] of deskGloves.entries()){gl.visible=ok&&!xr;if(gl.visible){tv2.subVectors(bat.B1,bat.A1).normalize();gl.position.copy(bat.A1).addScaledVector(tv2,.07+i*.085);gl.quaternion.setFromUnitVectors(NEGZ,tv2)}}
+  const mountOn=S.grip==='mount'&&S.mount;for(const c of ctrls)if(c.glove)c.glove.visible=!mountOn;
+  for(const [i,gl] of deskGloves.entries()){gl.visible=ok&&(!xr||mountOn);if(gl.visible){tv2.subVectors(bat.B1,bat.A1).normalize();gl.position.copy(bat.A1).addScaledVector(tv2,.07+i*.085);gl.quaternion.setFromUnitVectors(NEGZ,tv2)}}
   if(ok){swingBuf.push({t:now,A:bat.A1.clone(),B:bat.B1.clone()});while(swingBuf.length&&swingBuf[0].t<now-1.5)swingBuf.shift()}
   if(st.freezeAt!=null&&now>=st.freezeAt){st.freezeAt=null;buildSwing()}
   if(ok){setBone(batMesh,bat.A1,bat.B1,1);batMesh.scale.set(1,bat.A1.distanceTo(bat.B1)/BAT_LEN,1);
@@ -824,6 +870,7 @@ function recenter(){const h=new THREE.Vector3();camera.getWorldPosition(h);rig.p
 function pollButtons(){
   for(const c of ctrls){const gp=c.src&&c.src.gamepad;if(!gp)continue;
     const pr=gp.buttons.map(b=>b.pressed),was=c.btn;c.btn=pr;const hit=i=>pr[i]&&!was[i];
+    if(mcal.on){if(mcal.stage==='check'&&(hit(4)||hit(5)))finishMountCalib();continue}
     if(c.src.handedness==='right'){if(hit(4))startPitch();if(hit(5)){S.auto=!S.auto;$('auto').checked=S.auto;hud(['自動投球 '+(S.auto?'オン':'オフ'),'',''])}}
     else{if(hit(4))recenter();if(hit(5))toggleMenu()}}
 }
@@ -892,13 +939,14 @@ const ROWS=[
  {tab:'pitch',label:'球場',type:'opts',opts:()=>[{text:'学童16m',on:S.cat==='kids',fn:()=>segClick('segCat','kids')},{text:'一般18.44m',on:S.cat==='adult',fn:()=>segClick('segCat','adult')}]},
  {tab:'pitch',label:'投手フォーム',type:'opts',opts:()=>[{text:'動画の投手',on:motion.name==='動画の投手',fn:()=>$('useVideo').click()},{text:'標準',on:motion.name==='標準フォーム',fn:()=>$('resetMotion').click()}]},
  {tab:'batter',label:'',type:'btns',opts:()=>[{text:'位置合わせ',fn:()=>{recenter();placeMenu()}},{text:'記録リセット',fn:()=>$('clearHist').click()}]},
- {tab:'bat',label:'持ち方',type:'opts',opts:()=>[['自動','auto'],['両手','two'],['片手','one']].map(([t,v])=>({text:t,on:S.grip===v,fn:()=>segClick('segGrip',v)}))},
- {tab:'bat',label:'',type:'btns',opts:()=>[{text:'バット合わせ',fn:startCalib},{text:'補正リセット',fn:resetCalib}]},
+ {tab:'bat',label:'持ち方',type:'opts',opts:()=>[['自動','auto'],['両手','two'],['片手','one'],['アタッチ','mount']].map(([t,v])=>({text:t,on:S.grip===v,fn:()=>segClick('segGrip',v)}))},
+ {tab:'bat',label:'',type:'btns',opts:()=>[{text:'アタッチメント合わせ',fn:startMountCalib},{text:'バット合わせ',fn:startCalib}]},
+ {tab:'bat',label:'',type:'btns',opts:()=>[{text:'補正リセット',fn:resetCalib}]},
  {tab:'bat',label:'角度（前後）',type:'num',val:()=>S.oneAng+'°',fn:d=>setR('oneAng',clamp(S.oneAng+d*5,-90,90))},
  {tab:'bat',label:'角度（左右）',type:'num',val:()=>S.oneYaw+'°',fn:d=>setR('oneYaw',clamp(S.oneYaw+d*5,-90,90))},
  {tab:'bat',label:'握る位置',type:'num',val:()=>`端から ${S.gripCm}cm`,fn:d=>setR('gripCm',clamp(S.gripCm+d,0,25))},
  {tab:'bat',label:'バットの長さ',type:'num',val:()=>S.batCm+'cm',fn:d=>setR('batCm',clamp(S.batCm+d*2,60,86))},
- {tab:'bat',label:'',type:'note',text:()=>S.oneDir||S.twoCorr?'補正済み：'+(S.twoCorr?'両手 ':'')+(S.oneDir?'片手':''):'まだ補正していません'},
+ {tab:'bat',label:'',type:'note',text:()=>(S.mount||S.oneDir||S.twoCorr)?'補正済み：'+(S.mount?'アタッチメント ':'')+(S.twoCorr?'両手 ':'')+(S.oneDir?'片手':''):'まだ補正していません'},
  {tab:'all',label:'',type:'btns',opts:()=>[{text:'閉じる',fn:()=>toggleMenu(),red:true},{text:'VRを終了',fn:()=>{const se=renderer.xr.getSession();if(se)se.end();toggleMenu()}}]}];
 function rrect(x,y,w,h,r){mx.beginPath();mx.roundRect?mx.roundRect(x,y,w,h,r):mx.rect(x,y,w,h)}
 function drawMenu(){
@@ -929,7 +977,7 @@ function hitAt(uv){if(!uv)return null;const px=uv.x*MW,py=(1-uv.y)*MH;const h=me
 const ray=new THREE.Raycaster(),rm=new THREE.Matrix4();
 const rays=[0,1].map(i=>{const c=renderer.xr.getController(i);rig.add(c);
   const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-1.5)]),new THREE.LineBasicMaterial({color:0xffd400}));line.visible=false;c.add(line);
-  const o={c,line,hover:null};c.addEventListener('select',()=>{if(menu.open&&o.hover)menuAct(o.hover)});return o});
+  const o={c,line,hover:null};c.addEventListener('select',()=>{if(mcal.on){captureMount();return}if(menu.open&&o.hover)menuAct(o.hover)});return o});
 function updateMenuRays(){
   if(!menu.open||!renderer.xr.isPresenting)return;let hv=null;
   for(const r of rays){rm.identity().extractRotation(r.c.matrixWorld);ray.ray.origin.setFromMatrixPosition(r.c.matrixWorld);ray.ray.direction.set(0,0,-1).applyMatrix4(rm);
@@ -955,6 +1003,7 @@ $('auto').addEventListener('change',e=>{S.auto=e.target.checked;st.wait=S.interv
 $('trail').addEventListener('change',e=>S.trail=e.target.checked);$('follow').addEventListener('change',e=>S.follow=e.target.checked);$('voice').addEventListener('change',e=>S.voice=e.target.checked);$('roofOpen').addEventListener('change',e=>{S.roof=e.target.checked?'open':'closed';setRoof()});
 $('clearHist').addEventListener('click',()=>{hist.length=0;drawChart()});
 $('resetCalib').addEventListener('click',()=>resetCalib());
+$('mountBtn').addEventListener('click',enterMountCalib);
 for(const id of['gripCm','batCm','oneAng','oneYaw'])$(id).addEventListener('change',saveBat);
 // 保存していた設定をパネルに反映
 for(const id of['gripCm','batCm','oneAng','oneYaw']){$(id).value=S[id];$(id+'O').textContent=rngs[id](S[id])}
